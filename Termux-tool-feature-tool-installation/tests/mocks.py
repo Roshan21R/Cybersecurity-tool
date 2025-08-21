@@ -1,0 +1,86 @@
+import subprocess
+import os
+from typing import List, Optional
+
+from termux_cyber_framework.core.use_cases.ports import ConsentPort
+from termux_cyber_framework.core.domain.models import Command
+
+from termux_cyber_framework.core.use_cases.ports import AuditLoggerPort
+
+class MockAuditLogger(AuditLoggerPort):
+    def __init__(self):
+        self.events = []
+
+    def append(self, event: dict) -> None:
+        self.events.append(event)
+
+from termux_cyber_framework.core.domain.models import ExecutionResult
+
+class MockExecutionHistory:
+    def __init__(self):
+        self.history = []
+
+    def append(self, result: ExecutionResult):
+        self.history.append(result)
+
+class MockConsentService(ConsentPort):
+    def __init__(self, consent_to_give: bool = True):
+        self.consent_to_give = consent_to_give
+
+    def get_consent(self, command: Command) -> bool:
+        return self.consent_to_give
+
+class MockCommandRunner:
+    """
+    A mock command runner that can be used in tests.
+    """
+    def __init__(self, mock_results: Optional[dict] = None):
+        self.mock_results = mock_results or {}
+        self.call_count = 0
+        self.last_command = None
+
+    def run(self, command: List[str], **kwargs):
+        self.call_count += 1
+        self.last_command = command
+        if isinstance(command, list):
+            command_str = " ".join(command)
+        else:
+            command_str = command
+
+        print(f"DEBUG: MockCommandRunner: command_str='{command_str}', mock_results={self.mock_results}")
+
+        if command_str in self.mock_results:
+            result = self.mock_results[command_str]
+            if "exception" in result:
+                raise result["exception"]
+
+            stdout = result.get("stdout", "")
+            stderr = result.get("stderr", "")
+
+            if 'output_log_file' in kwargs:
+                log_file = kwargs['output_log_file']
+                log_dir = os.path.dirname(log_file)
+                if not os.path.exists(log_dir) and log_dir:
+                    os.makedirs(log_dir)
+                with open(log_file, "w") as f:
+                    f.write(f"--- Running command: {command_str} ---\n")
+                    f.write(f"\n--- STDOUT ---\n{stdout}")
+                    f.write(f"\n--- STDERR ---\n{stderr}")
+
+            process = subprocess.CompletedProcess(
+                args=command,
+                returncode=result.get("returncode", 0),
+                stdout=stdout,
+                stderr=stderr,
+            )
+            process.pid = 1234
+            return process
+
+        process = subprocess.CompletedProcess(
+            args=command,
+            returncode=0,
+            stdout="",
+            stderr="",
+        )
+        process.pid = 1234
+        return process
